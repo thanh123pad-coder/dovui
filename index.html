@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Trò chơi đố vui - Kiểm tra IQ</title>
+  <style>
+    :root{--accent:#ff9800;--glass:rgba(0,0,0,0.6);--white-semi:rgba(255,255,255,0.9)}
+    html,body{height:100%;margin:0}
+    body{
+      font-family:system-ui,Segoe UI,Roboto,Arial;
+      background:url("https://cdn-media.sforum.vn/storage/app/media/ctv_seo3/mau-background-dep-5.jpg") center/cover fixed no-repeat;
+      color:#fff;
+      -webkit-font-smoothing:antialiased;
+      -moz-osx-font-smoothing:grayscale;
+    }
+    .app{
+      max-width:720px;margin:24px auto;padding:16px;background:var(--glass);border-radius:12px;
+      box-shadow:0 8px 30px rgba(0,0,0,0.5);
+    }
+    header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    h1{font-size:20px;margin:0}
+    p.lead{margin:6px 0 0;color:#ffdca8}
+
+    /* sidebar */
+    #sidebar{
+      position:fixed;left:12px;top:12px;background:rgba(0,0,0,0.6);padding:10px;border-radius:10px;font-size:14px;
+      z-index:999;color:#fff;
+    }
+
+    /* start screen */
+    .center{display:flex;flex-direction:column;align-items:center;gap:10px}
+    button{background:var(--accent);border:none;color:#fff;padding:10px 18px;border-radius:10px;font-weight:600;cursor:pointer}
+    button:active{transform:translateY(1px)}
+    .muted{color:#eaeaea;font-size:14px}
+
+    /* quiz */
+    #question{margin:18px 0;padding:14px;background:rgba(255,255,255,0.05);border-radius:10px;font-size:18px;line-height:1.4}
+    .chat{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:8px}
+    .chat input{
+      flex:1;padding:12px 14px;border-radius:10px;border:0;font-size:16px;background:rgba(255,255,255,0.06);color:#fff;
+      outline: none;
+    }
+    .chat button{padding:12px 16px}
+
+    .progress{margin-top:10px;font-size:14px;color:#f0e7d6}
+
+    /* end */
+    #end-screen{display:flex;flex-direction:column;align-items:center;gap:8px}
+
+    /* responsive */
+    @media (max-width:480px){
+      .app{margin:12px;padding:12px}
+      #question{font-size:16px}
+      button{padding:10px 14px}
+      h1{font-size:18px}
+    }
+  </style>
+</head>
+<body>
+  <div id="sidebar" style="display:none">
+    <div>⏱ Thời gian: <span id="timer">00:00</span></div>
+    <div>❤️ Tim: <span id="hearts">3</span></div>
+    <div>🧠 IQ: <span id="iq">0</span></div>
+    <div>🔢 Câu: <span id="progress">0/50</span></div>
+  </div>
+
+  <main class="app" role="main">
+    <header>
+      <div>
+        <h1>🧠 Trò chơi đố vui - Kiểm tra IQ</h1>
+        <p class="lead">Trò chơi do <strong>Thanh</strong> tạo — 50 câu hỏi, 3 lần sai là thua.</p>
+      </div>
+      <div>
+        <small class="muted">Mobile-ready</small>
+      </div>
+    </header>
+
+    <!-- start -->
+    <section id="start-screen" class="center" aria-hidden="false">
+      <p style="max-width:480px;text-align:center">
+        <strong>Trò chơi đố vui kiểm tra iq</strong><br>
+        Gồm 50 câu hỏi và bạn có 3 lần trả lời sai. Nhấn <strong>Start</strong> để bắt đầu.
+      </p>
+      <button id="startBtn">Start</button>
+    </section>
+
+    <!-- quiz -->
+    <section id="quiz-screen" style="display:none" aria-hidden="true">
+      <div id="question" aria-live="polite"></div>
+
+      <div class="chat" role="form">
+        <input id="answerInput" type="text" inputmode="text" autocomplete="off" placeholder="Nhập câu trả lời rồi Enter hoặc bấm Gửi" />
+        <button id="sendBtn">Gửi</button>
+      </div>
+
+      <div class="progress" id="hint"></div>
+    </section>
+
+    <!-- end -->
+    <section id="end-screen" style="display:none" aria-hidden="true">
+      <h2 id="endTitle"></h2>
+      <p id="endMsg"></p>
+      <p id="animalComparison" style="font-weight:700"></p>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button id="playAgainBtn">Chơi lại</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- audio element (playlist handled in JS) -->
+  <audio id="bgAudio" preload="auto"></audio>
+
+  <script>
+  /*****  CONFIG  *****/
+  const PLAYLIST = ["Bé Học Đếm Từ 1 Đến 100.mp3", "Em Học Bảng Chữ Cái.mp3"];
+  const TOTAL_QUESTIONS = 50;
+  const STARTING_HEARTS = 3;
+  const IQ_PER_CORRECT = 10;
+
+  /***** support multiple question variable names (questionBank or questions) *****/
+  // If you use an external questions.js, ensure it sets either `questionBank` or `questions`.
+  // Example structure expected: { q: "Câu ... ?", a: ["Đáp án 1", ...], correct: 0 }
+  let SOURCE = (typeof questionBank !== "undefined") ? questionBank :
+               (typeof questions !== "undefined") ? questions : null;
+
+  // If no external file, you can optionally embed a small fallback set here:
+  const FALLBACK = [
+  {q:"Con gì đi không mỏi, đứng không mỏi, khi nằm là mỏi?", a:["Cái đồng hồ"], correct:0},
+  {q:"Con gì không chân nhưng chạy rất nhanh?", a:["Con sông"], correct:0},
+  {q:"Cái gì bạn không nhìn thấy nhưng lúc nào cũng theo đuổi bạn?", a:["Cái bóng"], correct:0},
+  {q:"Củ gì khi càng già lại càng cay?", a:["Củ gừng"], correct:0},
+  {q:"Cái gì mà càng nhiều thì càng nhẹ đi?", a:["Lỗ hổng"], correct:0},
+  {q:"Con gì đi ngược chiều nhưng vẫn về đích?", a:["Con giun"], correct:0},
+  {q:"Cái gì có nhà, có đường, không có người?", a:["Bản đồ"], correct:0},
+  {q:"Cái gì không nhìn thấy nhưng luôn tồn tại?", a:["Không khí"], correct:0},
+  {q:"Củ gì có thể làm bạn khóc?", a:["Củ hành tây"], correct:0},
+  {q:"Cái gì 4 chân nhưng đi không được?", a:["Cái ghế"], correct:0},
+  {q:"Cái gì càng chia sẻ thì càng lớn lên?", a:["Niềm vui"], correct:0},
+  {q:"Cái gì càng dùng càng ngắn đi?", a:["Cái nến"], correct:0},
+  {q:"Bánh gì ngoài xanh trong trắng, cho đậu cho hành rồi thả thêm heo?", a:["Bánh chưng"], correct:0},
+  {q:"Cái gì cứ đi mà không dừng?", a:["Thời gian"], correct:0},
+  {q:"Quả gì không chín?", a:["Quả bóng"], correct:0},
+  {q:"Cái gì càng giữ càng nhiều?", a:["Ký ức"], correct:0},
+  {q:"Cái gì càng lau càng ướt?", a:["Cái khăn"], correct:0},
+  {q:"Răng thì nhiều nhưng không nhai được là gì?", a:["Lược"], correct:0},
+  {q:"Cái gì bạn có thể giữ mà không bao giờ chạm vào?", a:["Lời hứa"], correct:0},
+  {q:"Tôi có thể là một phần của bạn nhưng không thể chạm vào. Tôi là gì?", a:["Tâm hồn"], correct:0},
+  {q:"Tôi có thể bay xa nhiều quốc gia mà không cần lên máy bay là gì?", a:["Internet"], correct:0},
+  {q:"Có rất nhiều chiếc cánh, nhưng không thể bay là gì?", a:["Cánh cửa"], correct:0},
+  {q:"Không có chân nhưng có thể dẫn đường là gì?", a:["Bản đồ"], correct:0},
+  {q:"Bạn có biết cái gì luôn tiến mà không chịu lùi chưa?", a:["Năm tháng"], correct:0},
+  {q:"Cái gì giữ cho bạn ấm nhưng không bao giờ nó nóng?", a:["Chăn mền"], correct:0},
+  {q:"Cái gì bạn có thể giữ trong tay trái nhưng không thể giữ trong tay phải?", a:["Bàn tay phải của bạn"], correct:0},
+  {q:"Tôi không có miệng nhưng có thể tạo ra âm thanh. Tôi là gì?", a:["Nhạc cụ"], correct:0},
+  {q:"Nhiều chân mà bước đi là điều không thể là gì?", a:["Bàn ghế"], correct:0},
+  {q:"Cái gì làm bạn cười được, cũng có thể làm bạn khóc được?", a:["Phim hài"], correct:0},
+  {q:"Không có mắt nhưng biết nhìn là gì?", a:["Gương"], correct:0},
+  {q:"Cái gì một năm ăn một lần và càng ăn thì càng lớn?", a:["Bánh sinh nhật"], correct:0},
+  {q:"Tình yêu được ví như cây bút không thể viết được nữa gọi là gì?", a:["Yêu hết mực"], correct:0},
+  {q:"Ai đã dùng sức mạnh của cây tre để đánh bại quân thù?", a:["Thánh Gióng"], correct:0},
+  {q:"Con vật nào luôn biết giờ mà không cần đồng hồ?", a:["Gà trống"], correct:0},
+  {q:"Cái gì có thể bay lên trời mà không cần cánh?", a:["Khinh khí cầu"], correct:0},
+  {q:"Cái gì luôn đứng yên mà vẫn có thể cho con cảm giác di chuyển?", a:["Ghế xoay"], correct:0},
+  {q:"Cái gì làm cho con thấy ấm áp nhưng sẽ không thể mua được và cầm được?", a:["Cái ôm"], correct:0},
+  {q:"Chữ nào biểu thị sự yêu thương và chăm sóc cha mẹ, nhưng không phải là 'yêu' hay 'thương'?", a:["Chữ hiếu"], correct:0},
+  {q:"Cái gì luôn ở cạnh con, dù không thể nhìn thấy nhưng khi làm điều sai thì lại cảm nhận được?", a:["Lương tâm"], correct:0},
+  {q:"Một người đang khóc nhưng không phải vì buồn hay hạnh phúc thì được gọi là gì?", a:["Nước mắt cá sấu"], correct:0},
+  {q:"Cái gì khi tách nhau ra thì không còn giá trị sử dụng?", a:["Đôi đũa"], correct:0},
+  {q:"Cái gì không bén như dao, không tác động vật lý nhưng có thể gây chết người?", a:["Tin đồn thất thiệt"], correct:0},
+  {q:"Trái gì có màu xanh, khi chín thì vàng, ăn vào thì ngọt, còn làm nước rất ngon?", a:["Dứa"], correct:0},
+  {q:"Trái gì không quan tâm ai, không thích nhiều chuyện?", a:["Trái bơ"], correct:0},
+  {q:"Không có tay nhưng có thể chỉ đường là gì?", a:["Cái miệng"], correct:0},
+  {q:"Gọi là đồng tiền nhưng không thể tiêu sài là gì?", a:["Má lúm đồng tiền"], correct:0},
+  {q:"Có càng nhiều bạn càng khó ngủ là gì?", a:["Lo âu"], correct:0},
+  {q:"Thứ gì luôn tăng chứ không chịu giảm?", a:["Tuổi tác"], correct:0},
+  {q:"Cái gì khi xuất hiện thì phát ra tiếng động mà tìm thì không thấy?", a:["Âm thanh"], correct:0},
+  {q:"Cái gì là người nhưng không có thân thể?", a:["Hình bóng"], correct:0},
+  {q:"Luôn chạy nhưng không bao giờ mệt là gì?", a:["Thời gian"], correct:0},
+  {q:"Cái gì dù nhỏ đến đâu vẫn luôn nổi bật khi được đặt ở đúng vị trí?", a:["Đèn"], correct:0},
+  {q:"Thứ gì có thể được chia sẻ mà không làm mất đi và càng chia sẻ thì nó càng trở nên giá trị hơn?", a:["Kiến thức"], correct:0},
+  {q:"Điều gì có thể được tạo ra bởi người nhưng không bao giờ do người làm ra?", a:["Lịch sử"], correct:0},
+  {q:"Dù luôn ở bên bạn nhưng bạn không thể nhìn thấy là gì?", a:["Không khí"], correct:0},
+  {q:"Tôi có thể đến mà không được mời, và đi mà không ai giữ lại. Tôi là gì?", a:["Giấc mơ"], correct:0},
+  {q:"Điều gì có thể mang lại sự bình yên nhưng cũng có thể gây ra xung đột?", a:["Ý kiến"], correct:0},
+  {q:"Điều gì sẽ bị phá vỡ mà không cần chạm vào?", a:["Sự im lặng"], correct:0},
+  {q:"Cái gì chia sẻ được nhưng khi chia sẻ lại mất đi giá trị?", a:["Bí mật"], correct:0},
+  {q:"Luôn đứng yên ở một nơi nhưng vẫn di chuyển không ngừng là gì?", a:["Mặt đồng hồ"], correct:0},
+  {q:"Không bao giờ bị ướt cho dù nó ở dưới nước cả đêm là gì?", a:["Sự tối tăm"], correct:0},
+  {q:"Thứ gì dùng để gắn 2 vật tách rời, phát âm giống với một bộ phận của con người?", a:["Ốc"], correct:0},
+  {q:"Một người vào quán bar gọi nước, Bartender rót một ly rượu đầy cho anh ta nhưng anh ta lại không uống. Tại sao?", a:["Anh ta gọi nước chứ không phải rượu"], correct:0},
+  {q:"Có một cái hồ, bên trong có 1 con vịt. Bạn bước vào hồ thì thấy con vịt đó có 3 con vịt con, mỗi con vịt đều có 2 chân. Hỏi có bao nhiêu chân trong hồ?", a:["10 (tính cả 2 chân của bạn)"], correct:0},
+  {q:"Một gia đình nếu có 2 người mẹ, 2 người bố và 3 người con thì gia đình này mấy người?", a:["5 người"], correct:0},
+  {q:"Trong một cuộc đua, bạn vượt qua người thứ hai tức là bạn đang đứng ở vị trí nào?", a:["Thứ hai"], correct:0},
+  {q:"Trên cây có 8 chú chim, Thảo đến bắn chết một con thì trên cây còn mấy con?", a:["0 - Toàn bộ đã bay khỏi cây vì sợ"], correct:0},
+  {q:"Có một hộp bánh từ thiện cho ai muốn lấy ăn, bên trong hộp có 10 cái bánh, Hùng đến lấy đi 3 cái. Hỏi Hùng còn lại bao nhiêu cái bánh?", a:["3 - Hộp bánh này không phải của Hùng - Chỉ có 3 cái Hùng vừa lấy"], correct:0},
+  {q:"Có thể bị chặt dù bạn không dùng bất cứ thứ gì để chặt nó là gì?", a:["Ván bài tiến lên"], correct:0},
+  {q:"Có một cái khung gương để trước mặt nhưng bạn không thể nhìn thấy mình trong đó, tại sao?", a:["Khung gương không có kính"], correct:0},
+  {q:"Trời mây đen mù mịt, sấm chớp đùng đùng, có một người đàn ông tốt bụng đến đưa ô cho bạn để che mưa và rời đi nhưng tại sao anh ta lại không bị ướt?", a:["Vì trời chưa mưa"], correct:0},
+  {q:"Ai là nhân vật lịch sử được biết đến với chiến công nổi bật trong trận đánh 'Bạch Đằng Giang' năm 1288?", a:["Trần Quốc Tuấn"], correct:0},
+  {q:"Ai là người đứng đầu phong trào 'Khởi nghĩa Lam Sơn' vào thế kỷ 15?", a:["Lê Lợi"], correct:0},
+  {q:"Ai là nhân vật có công trong việc xây dựng 'Cửa ngõ' ra thế giới cho nền văn học Việt Nam trong thời kỳ đầu của triều đại Nguyễn?", a:["Nguyễn Du"], correct:0},
+  {q:"Trong cuộc kháng chiến chống Pháp, ai đã đứng đầu lực lượng quân sự của Việt Nam tại trận Điện Biên Phủ?", a:["Đại tướng Võ Nguyên Giáp"], correct:0},
+  {q:"Ai là vị hoàng đế cuối cùng của triều đại Nguyễn ở Việt Nam?", a:["Vua Bảo Đại"], correct:0},
+  {q:"Cuộc kháng chiến nào đã diễn ra từ năm 1945 đến 1954 để giành độc lập cho Việt Nam?", a:["Kháng chiến chống thực dân Pháp"], correct:0},
+  {q:"Ai là nhân vật lịch sử nổi bật đã chiến thắng quân xâm lược Nam Hán trong trận 'Bạch Đằng' năm 938?", a:["Ngô Quyền"], correct:0},
+  {q:"Ai là nhân vật lịch sử đã góp công xây dựng chính quyền độc lập tại miền Nam trong thời kỳ kháng chiến chống Pháp và chống Mỹ?", a:["Chủ tịch Hồ Chí Minh"], correct:0},
+  {q:"Ai là người đã thành lập triều đại Tây Sơn và khôi phục đất nước sau sự suy vong của triều đại Nguyễn?", a:["Quang Trung"], correct:0},
+  {q:"Ai là vị vua nổi tiếng với việc xây dựng kinh đô Hoa Lư?", a:["Đinh Tiên Hoàng"], correct:0},
+  {q:"Tôi là một số, khi bạn thêm tôi với chính tôi, tôi trở thành 10. Tôi là số nào?", a:["5"], correct:0},
+  {q:"Con số nào được sinh ra từ sự nhân đôi của chính nó?", a:["0"], correct:0},
+  {q:"Nếu bạn có 5 quả táo trong giỏ, bạn lấy 3 quả bỏ vào túi, bạn còn lại bao nhiêu quả?", a:["5 quả - Vì quả bỏ vào túi vẫn còn chứ không mất"], correct:0},
+  {q:"Số nào sinh ra đã ở địa phủ?", a:["Số âm"], correct:0},
+  {q:"Trong toán học, khi nào đứng thì có tên khác mà nằm thì có tên khác?", a:["Số 8 - Vô cực"], correct:0},
+  {q:"Khi bị lật ngược, con số này sẽ gây ra sự bất hạnh?", a:["Số 6 - xấu số"], correct:0},
+  {q:"Tôi nhân với chính tôi ra chính tôi là số nào?", a:["1 và 0"], correct:0},
+  {q:"Một cuộc đua xe có 8 người tham gia thi đấu, 1 xe tông vào 1 xe khác và bị hư, vậy còn mấy xe thi đấu?", a:["6 - Vì xe bị tông cũng sẽ rời đường đua"], correct:0},
+  {q:"Con gì không ăn không uống.", a:["Con số"], correct:0},
+  {q:"Số gì có trên và có dưới?", a:["Phân số"], correct:0},
+  {q:"Một nhà có 3 con mèo cùng tỉ con mèo, nhà có mấy con mèo?", a:["2 con mèo"], correct:0},
+  {q:"Lúc nào nhìn 2 mà lại nói đến 10?", a:["Khi nhìn vào đồng hồ"], correct:0},
+  {q:"Vì sao sách toán hay buồn?", a:["Vì nó nhiều vấn đề"], correct:0},
+  {q:"Hình nào nóng nhất?", a:["Hình tròn vì nó 360 độ"], correct:0},
+  {q:"Số nào có thắt eo?", a:["Số 8"], correct:0},
+  {q:"Số nào vừa ú vừa tròn?", a:["Số 0"], correct:0},
+  {q:"Hai đường nào không gặp nhau?", a:["Đường song song"], correct:0},
+  {q:"Khi nào 5+9=2?", a:["5 giờ cộng 9 giờ là 2 giờ chiều"], correct:0},
+  {q:"Hai người chơi cờ 1 tiếng, mỗi người chơi mấy tiếng?", a:["1 tiếng"], correct:0},
+  {q:"1 cầu vồng thì 7 màu, 3 cầu vồng cộng lại thì mấy màu?", a:["7 màu"], correct:0},
+  {q:"Số gì một mình một cõi?", a:["Số 1"], correct:0},
+  {q:"Khi nào 1+3=10?", a:["Khi làm sai"], correct:0},
+  {q:"Dù lật ngược nhưng giá trị vẫn như nhau?", a:["Số 0 và 8"], correct:0},
+  { q: "Đuôi thì chẳng thấy, mà có hai đầu?", a: ["Cây cầu"], correct: 0 },
+  { q: "Cái gì không có chân, không có đuôi, không có cơ thể mà có nhiều đầu?", a: ["Cầu truyền hình"], correct: 0 },
+  { q: "Ba của Tèo gọi mẹ của Tý là em dâu, vậy ba của Tý gọi ba của Tèo là gì?", a: ["Anh trai"], correct: 0 },
+  { q: "Phía trước bạn là quảng trường xanh, sau lưng bạn là quảng trường trắng, vậy quảng trường đỏ ở đâu?", a: ["Ở Nga"], correct: 0 },
+  { q: "Vào tháng nào con người sẽ ngủ ít nhất trong năm?", a: ["Tháng 2"], correct: 0 },
+  { q: "Loại xe không có bánh thường thấy ở đâu?", a: ["Trong bàn cờ vua"], correct: 0 },
+  { q: "Nhà nào lạnh lẽo nhưng ai cũng muốn tới?", a: ["Nhà băng"], correct: 0 },
+  { q: "Hôn mà bị hôn lại gọi là gì?", a: ["Đính hôn"], correct: 0 },
+  { q: "Tôi chu du khắp thế giới mà tôi vẫn ở nguyên một chỗ, tôi là ai?", a: ["Tem thư"], correct: 0 },
+  { q: "Từ nào trong tiếng Việt có chín mẫu tự h?", a: ["Chính"], correct: 0 },
+  { q: "Bánh gì nghe tên đã thấy sung sướng?", a: ["Bánh khoái"], correct: 0 },
+  { q: "Bánh gì nghe tên đã thấy đau?", a: ["Bánh tét"], correct: 0 },
+  { q: "Thứ gì mỗi ngày phải gỡ ra mới có công dụng?", a: ["Lịch treo tường"], correct: 0 },
+  { q: "Cái gì luôn chạy không chờ ta bao giờ. Nhưng chúng ta vẫn có thể đứng một chỗ để chờ nó?", a: ["Đồng hồ"], correct: 0 },
+  { q: "Con gì biết đi nhưng người ta vẫn nói nó không biết đi?", a: ["Con bò"], correct: 0 },
+  { q: "Xe nào không bao giờ giảm đi?", a: ["Xe tăng"], correct: 0 },
+  { q: "Cái gì khi xài thì quăng đi, nhưng khi không xài thì lấy lại?", a: ["Mỏ neo / lưỡi câu"], correct: 0 },
+  { q: "Ở đâu 1 con voi có thể ăn 1 cái xe?", a: ["Cờ tướng"], correct: 0 },
+  { q: "Cây nhang càng đốt càng ngắn. Vậy cây gì càng đốt nhiều càng dài?", a: ["Cây tre (cây trúc)"], correct: 0 },
+  { q: "Hạt đường và hạt cát, hạt nào dài hơn?", a: ["Hạt đường"], correct: 0 },
+  { q: "Từ gì bỏ đầu thành tên quốc gia, mất đuôi ra một loài chim?", a: ["Cúc"], correct: 0 },
+  { q: "Chữ gì mất đầu là hỏi, mất đuôi trả lời?", a: ["Tai"], correct: 0 },
+  { q: "Cái gì con người mua để ăn nhưng không bao giờ ăn?", a: ["Bát, đũa, dĩa, thìa"], correct: 0 },
+  { q: "Cái gì 2 lỗ: có gió thì sống, không gió thì chết?", a: ["Lỗ mũi"], correct: 0 },
+  { q: "Đồng gì mà đa số ai cũng thích?", a: ["Đồng tiền"], correct: 0 },
+  { q: "Cái gì càng cất lại càng thấy?", a: ["Cất nhà"], correct: 0 },
+  { q: "Chim nào thích dùng ngón tay tác động vật lý?", a: ["Chim cốc"], correct: 0 },
+  { q: "Sữa gì khi uống không được đứng yên 1 chỗ?", a: ["Sữa lắc"], correct: 0 },
+  { q: "Một người năm nay đã 40 tuổi. Hỏi người đó có bao nhiêu ngày sinh nhật?", a: ["1 ngày (ngày sinh)"], correct: 0 },
+  { q: "Túi gì nghe tên tưởng ngọt, hoá ra đắng ngắt khó lọt khỏi người?", a: ["Túi mật"], correct: 0 },
+  { q: "Trong cuộc sống, con người hay dùng vật này để đánh chính mình, đố là cái gì?", a: ["Bàn chải đánh răng"], correct: 0 },
+  { q: "Một xương sống, một đống xương sườn là cái gì?", a: ["Cái lược"], correct: 0 },
+  { q: "Hồ gì phụ nữ có chồng rất ghét?", a: ["Hồ ly tinh"], correct: 0 },
+  { q: "Cái gì của con chim nhưng lại trên cơ thể con người?", a: ["Vết chân chim"], correct: 0 },
+  { q: "Con nào ít ai dám ăn, một kẻ lầm lỗi cả bày chịu theo?", a: ["Con sâu"], correct: 0 },
+  { q: "Con vật gì là thần nhưng thêm dấu lại thành ác ma?", a: ["Con rùa"], correct: 0 },
+  { q: "Có cổ nhưng không có miệng là cái gì?", a: ["Cái áo"], correct: 0 },
+  { q: "Sông gì vốn dĩ ồn ào?", a: ["Sông La"], correct: 0 },
+  { q: "Vừa bằng hạt đỗ, ăn giỗ cả làng. Là con gì?", a: ["Con ruồi"], correct: 0 },
+  { q: "Tôi có 4 cái chân, 1 cái lưng nhưng không có cơ thể. Tôi là ai?", a: ["Cái bàn"], correct: 0 },
+  { q: "Nắng lửa mưa dầu tôi đâu bỏ bạn. Tối lửa tắt đèn sao bạn lại bỏ tôi. Đó là cái gì?", a: ["Cái bóng"], correct: 0 },
+  { q: "Vì tao tao phải đánh tao, vì tao tao phải đánh mày. Hỏi đang làm gì?", a: ["Đập muỗi"], correct: 0 },
+  { q: "Bàn gì xe ngựa sớm chiều giơ ra?", a: ["Bàn cờ tướng"], correct: 0 },
+  { q: "Bàn gì mà lại bước gần bước xa?", a: ["Bàn chân"], correct: 0 },
+  { q: "Con gì có mũi có lưỡi hẳn hoi. Có sống không chết người đời cầm luôn?", a: ["Con dao"], correct: 0 },
+  { q: "Hột để sống: Một tên. Hột nấu lên: tên khác. Trong nhà nông các bác. Đều có mặt cả hai?", a: ["Hột gạo"], correct: 0 },
+  { q: "Da thịt như than. Áo choàng như tuyết. Giúp người trị bệnh. Mà tên chẳng hiền.", a: ["Gà ác"], correct: 0 },
+  { q: "Mặt gì tròn trịa trên cao. Toả ra những ánh nắng đào đẹp thay?", a: ["Mặt trời"], correct: 0 },
+  { q: "Mặt gì mát dịu đêm nay. Cây đa, chú cuội, đứng đây rõ ràng?", a: ["Mặt trăng"], correct: 0 },
+  { q: "Mặt gì bằng phẳng thênh thang. Người đi muôn lối dọc ngang phố phường?", a: ["Mặt đất"], correct: 0 },
+  { q: "Hoa gì quân tử chẳng chê mùi bùn?", a: ["Hoa sen"], correct: 0 },
+  { q: "Đi thì đứng, đứng thì ngã. Là cái gì?", a: ["Xe đạp"], correct: 0 },
+  { q: "Quần rộng nhất là quần gì?", a: ["Quần đảo"], correct: 0 },
+  { q: "Con gì không vú mà nuôi con?", a: ["Con gà mái"], correct: 0 },
+  { q: "Con gì chân ngắn Mà lại có màng Mỏ bẹt màu vàng Hay kêu cạp cạp?", a: ["Con vịt"], correct: 0 },
+  { q: "Con gì Một lòng khuya sớm chuyên cần Trách người vô nghĩa, sao chê ngu đần?", a: ["Con bò"], correct: 0 },
+  { q: "Vừa bằng quả ổi Khi nổi khi chìm Là con gì?", a: ["Con ốc"], correct: 0 },
+  { q: "Con gì ăn no, bụng to mắt híp, mồm kêu ụt ịt, nằm thở phì phò?", a: ["Con heo"], correct: 0 },
+  { q: "Thân em nửa chuột, nửa chim Ngày treo chân ngủ, tối tìm mồi bay Trời cho tai mắt giỏi thay Tối đen tối mịt cứ bay vù vù Là con gì?", a: ["Con dơi"], correct: 0 },
+  { q: "Xã đông nhất là xã nào?", a: ["Xã hội"], correct: 0 },
+  { q: "Núi nào mà bị chặt ra từng khúc?", a: ["Thái Sơn"], correct: 0 },
+  { q: "Bỏ ngoài nướng trong, ăn ngoài bỏ trong là gì?", a: ["Bắp ngô"], correct: 0 },
+  { q: "Trong 1 cuộc thi chạy, nếu bạn vượt qua người thứ 2 bạn sẽ đứng thứ mấy?", a: ["Thứ 2"], correct: 0 },
+  { q: "Con gì không gáy ò ó o mà người ta vẫn gọi là gà?", a: ["Gà con", "Gà mái"], correct: 0 },
+  { q: "Cơ quan quan trọng nhất của phụ nữ là gì?", a: ["Hội Liên Hiệp Phụ Nữ"], correct: 0 },
+  { q: "Theo bạn, thảm gì mà không có bất kỳ ai muốn bước lên?", a: ["Thảm họa"], correct: 0 },
+  { q: "Môn thể thao nào mà người thi đấu càng lùi càng thắng?", a: ["Kéo co"], correct: 0 },
+  { q: "Cây gì mà tên của nó nghe tên như đã chết. Nhưng trên thực tế nó vẫn sống và còn đơm hoa kết trái?", a: ["Cây tiêu"], correct: 0 },
+  { q: "Từ nào mà có 12 chữ “M”?", a: ["Tám (Tá m = 12 m)"], correct: 0 },
+  { q: "Nơi nào trên trái đất mà đàn ông ở đó khổ nhất?", a: ["Nam Cực"], correct: 0 },
+  { q: "Ở đỉnh cao nhất trên đầu Không đen như tóc, màu đỏ rực rỡ Lúc khỏe đẹp như mặt trời Khi đau yếu, màu sắc xám dần Đó là gì?", a: ["Mào gà trống"], correct: 0 },
+  { q: "Cây khô, một lá, bốn năm cành Đường đi uốn khúc, tay anh mệt mỏi Gặp kẻ tiểu nhân, lặng im không nói Chờ người tài giỏi mới được tôn vinh Đó là gì?", a: ["Cây đàn"], correct: 0 },
+  { q: "Lịch nào có thời gian dài nhất?", a: ["Lịch sử"], correct: 0 },
+  { q: "Xã nào có số lượng người đông nhất?", a: ["Xã hội"], correct: 0 },
+  { q: "Con đường nào dài nhất?", a: ["Đường đời"], correct: 0 },
+  { q: "Quần áo nào có diện tích rộng nhất?", a: ["Quần đảo"], correct: 0 },
+  { q: "Môn thể thao nào càng thắng càng thua?", a: ["Môn đua xe"], correct: 0 },
+  { q: "Con gì có đầu dê mà mình là ốc?", a: ["Con dốc"], correct: 0 },
+  { q: "Con gì sống khi bị đập, chết khi không bị đập?", a: ["Con tim"], correct: 0 },
+  { q: "Hạt gì có chiều dài lớn nhất?", a: ["Hạt mưa"], correct: 0 },
+  { q: "Đồ vật nào có thể đi nằm, đứng cũng nằm, nhưng nằm lại đứng?", a: ["Bàn chân"], correct: 0 },
+  { q: "Khi sở thú bị cháy, con vật nào chạy ra đầu tiên?", a: ["Con người"], correct: 0 },
+  { q: "Trên hang đá, dưới hang đá, giữa có con vật gì?", a: ["Cái miệng"], correct: 0 },
+  { q: "Đường nằm ngay thẳng tắp, hai cống hai bên, trên hàng gương, dưới hàng lược. Đó là gì?", a: ["Bộ mặt"], correct: 0 },
+  { q: "Thân em có nửa là chuột và nửa là chim. Ngày thì treo chân ngủ, tối thì tìm mồi bay. Trời ban tai mắt giỏi thay, tối tăm tối mịt vẫn bay vù vù. Đó là con vật gì?", a: ["Con dơi"], correct: 0 },
+  { q: "Có tám thứ được đề cập trong câu 37. Đó là gì?", a: ["Con đỉa", "Con rắn", "Cái ống bơ", "Ngọn sóng", "Ngọn gió", "Con muỗi", "Con cua", "Con ốc"], correct: 0 },
+  { q: "Đôi khi đi bằng bốn chân, đôi khi đi bằng hai chân, đôi khi đi bằng ba chân, và đôi khi đi bằng tám chân. Đó là gì?", a: ["Con người"], correct: 0 },
+  { q: "Đồ vật nào có kích thước bằng một thước nhưng không thể vượt qua?", a: ["Cái bóng"], correct: 0 },
+  { q: "Hai cô nằm nghỉ hai phòng. Ngày thì mở cửa ra trông, đêm thì đóng cửa lấp trong ra ngoài. Đó là gì?", a: ["Đôi mắt"], correct: 0 },
+  { q: "Năm ông cùng ở một nhà, tình huynh nghĩa đệ vào ra thuận hòa. Bốn ông tuổi đã lên ba, một ông đã già mới lại lên hai. Đó là gì?", a: ["Bàn tay"], correct: 0 },
+  { q: "Đồ vật nào có kích thước bằng một lá đa, có thể đi xa và gần?", a: ["Bàn chân"], correct: 0 },
+  { q: "Đồ vật nào có kích thước bằng quả bí, và chứa những hạt nhỏ?", a: ["Nồi cơm"], correct: 0 },
+  { q: "Đồ vật nào có kích thước bằng quả mướp, và thường ăn cắp cà làng?", a: ["Con chuột"], correct: 0 },
+  { q: "Đồ vật có kích thước vừa cứng vừa đen, dài một thước. Một đầu toe toét, một đầu tròn. Lên xuống vào ra nhờ tay búa. Dẫu rằng chắc mấy cũng phải thua. Đó là gì?", a: ["Cái mai"], correct: 0 },
+  { q: "Vì mày tao phải đánh tao, vì sao tao phải đánh tao lẫn mày?", a: ["Đánh muỗi"], correct: 0 },
+  { q: "Đồ vật vô thủ, vô vỉ, vô nhĩ, vô tâm. Gốc ở sơn lâm, hay ăn thịt sống. Đó là gì?", a: ["Cái thớt"], correct: 0 },
+  { q: "Đồ vật vuông vuông, cửa đóng 2 đầu.100 thằng chệt lần hồi chui ra.Thằng nào không mũ thì tha, thằng nào có mũ đem ra đốt đầu.Đó là gì?", a: ["Bao diêm"], correct: 0 },
+  { q: "Đồ vật vốn dòng ái quốc xưa nay, mà lòng giữ nước khi đầy khi vơi. Đó là gì?", a: ["Bình nước"], correct: 0 },
+  { q: "Đồ vật thân dài thượt, ruột thẳng băng. Khi thịt bị cắt khỏi chân, ruột vẫn lòi dần và vẫn thẳng như rươi. Đó là cái gì?", a: ["Cái bút chì"], correct: 0 },
+  { q: "Vật có đầu đuôi vuông vắn như nhau, thân chia nhiều đốt rất mau rất đều, tính tình chân thức đáng yêu, muốn biết dài ngắn mọi điều có em? Là cái gì?", a: ["Cái thước kẻ"], correct: 0 },
+  { q: "Vật cày trên đồng ruộng trắng phau, khát xuống uống nước giếng sâu đen ngòm? Là cái gì?", a: ["Cái bút mực"], correct: 0 },
+  { q: "Cây mùa hè về áo đỏ như son, hè đi thay lá xanh non mượt mà, bao nhiêu tay tỏa rộng ra, như vẫy như đón bạn ta đến trường? Là cây gì?", a: ["Cây phượng"], correct: 0 },
+  { q: "Vật da trắng muốt, ruột trắng tinh, bạn với học sinh, thích cọ đầu vào bảng? Là cái gì?", a: ["Viên phấn"], correct: 0 },
+  { q: "Vật bằng cái hạt cây, ba gian nhà đầy còn tràn ra sân? Là cái gì?", a: ["Đèn dầu"], correct: 0 },
+  { q: "Vật anh mặt đen, anh da trắng, anh mình mỏng, anh nhọn đầu, khác nhau mà rất thân nhau, khi đi khi ở chẳng bao giờ rời? Là cái gì?", a: ["Bảng và phấn", "Giấy và bút"], correct: 0 },
+  { q: "Vật con trâu chết rục, nằm giữa đất đai, một đường xương sống dài, hai đống xương sườn nát? Là cái gì?", a: ["Tàu dừa mục"], correct: 0 },
+  { q: "Vật thân hình thì chết đã lâu, mà hai con mắt, bộ râu hãy còn? Là cái gì?", a: ["Gốc tre khô"], correct: 0 },
+  { q: "Vật mắt gì cách gối hai gang, đem ra trình làng, chẳng biết chuyện chi, sinh ra cái giống dị kỳ, lưng nằm đằng trước, bụng thì phía sau? Là cái gì?", a: ["Cẳng và mắt cá chân"], correct: 0 },
+  { q: "Con gì đánh thắng ông vua, nhưng mà nó lại đánh thua thầy chùa? Là con gì?", a: ["Con chấy"], correct: 0 },
+  { q: "Vật con đánh mẹ, mẹ van làng, đến khi làng ra, con chui bụng mẹ! Là cái gì?", a: ["Cái dùi và cái mõ"], correct: 0 },
+  { q: "Vật trâu ăn trên đỉnh, trâu no, bò ăn dưới đỉnh, bò đói, nước chảy quanh suối, trâu đói bò no. Là cái gì?", a: ["Cối xay bột"], correct: 0 },
+  { q: "Vật mặc áo xanh, đội nón xanh, đi quanh một vòng, mặc áo trắng, đội nón trắng! Là gì?", a: ["Quả cau khi róc vỏ"], correct: 0 },
+  { q: "Vật nắng lửa mưa dầu ta không bỏ bạn, tối lửa tắt đèn bạn lại bỏ ta. Là gì?", a: ["Cái nón"], correct: 0 },
+  { q: "Vật không phải gàu mà dùng để tát, không phải quạt cũng để giải nồng, không phải nong mà dùng để đựng, không phải mũ cũng để đội đầu. Là gì?", a: ["Cái nón"], correct: 0 },
+  { q: "Đường ngay thông thống Hai cống hai bên Trên hàng gương Dưới hàng lược Là cái gì?", a: ["Cái mặt"], correct: 0 },
+  { q: "Con gì đầu dê mình ốc?", a: ["Con dốc"], correct: 0 },
+  { q: "Cái gì tay trái cầm được còn tay phải cầm không được?", a: ["Tay phải"], correct: 0 },
+  { q: "Đêm đêm làm bạn với đèn Giúp người quân tử khỏi hèn chí cao?", a: ["Quyển sách"], correct: 0 },
+  { q: "Bánh tên hoa ở trên rừng Sống bằng gió, đất, đá cao, lắm màu?", a: ["Bông lan"], correct: 0 },
+  { q: "Con trai có gì quý nhất?", a: ["Ngọc trai"], correct: 0 },
+  { q: "Đi nhăn răng, về cũng nhăn răng. Là cái gì?", a: ["Cái bừa"], correct: 0 },
+  { q: "Bánh gì đi đứng mệt mỏi?", a: ["Bánh bò"], correct: 0 },
+  { q: "Thân thì dài thượt, ruột thì cứng đen, khi thịt bị cắt, ruột vẫn thẳng băng?", a: ["Cái bút chì"], correct: 0 },
+  { q: "Bệnh gì bác sỹ bó tay?", a: ["Gãy tay"], correct: 0 },
+  { q: "Bà đó bả chết bả bay lên trời. Hỏi bà ấy chết năm bao nhiêu tuổi và tại sao bà ấy chết?", a: ["Bà đó là bò đá - bò đá bả chết, bả bay là bảy ba – bà ấy chết năm 73 tuổi"], correct: 0 },
+  { q: "Có 1 đàn chim đậu trên cành, người thợ săn bắn cái rằm. Hỏi còn mấy con?", a: ["Không còn con nào, vì chim bay đi hết"], correct: 0 },
+  { q: "Con gì ăn lửa với nước than?", a: ["Con tàu"], correct: 0 },
+  { q: "Trên nhấp dưới giật là đang làm gì?", a: ["Câu cá"], correct: 0 },
+  { q: "Tay cầm cục thịt nắn nắn, tay vỗ mông là đang làm gì?", a: ["Mẹ cho con bú"], correct: 0 },
+  { q: "Cái gì trong trắng ngoài xanh trồng đậu trồng hành rồi thả heo vào?", a: ["Bánh chưng"], correct: 0 },
+  { q: "Con gì mang được miếng gỗ lớn nhưng không mang được hòn sỏi?", a: ["Con sông"], correct: 0 },
+  { q: "Con trai và đàn ong có điểm gì khác nhau?", a: ["Con trai sống dưới nước, đàn ong sống trên cạn"], correct: 0 },
+  { q: "Ở Việt Nam, một thằng mù và ba thằng điếc đi ăn phở, mỗi người ăn một tô. Mỗi tô phở là 10 ngàn đồng. Hỏi ăn xong họ phải trả bao nhiêu tiền?", a: ["20 ngàn đồng (1 thằng mù + ba của thằng điếc = 2 người)"], correct: 0 },
+  { q: "Một ly thuỷ tinh đựng đầy nước, làm thế nào để lấy nước dưới đáy ly mà không đổ nước ra ngoài?", a: ["Dùng ống hút"], correct: 0 },
+  { q: "Chân đỏ mình đen. Đầu đội hoa sen. Lên chầu Thượng đế. Là gì?", a: ["Cây hương", "Nhang"], correct: 0 },
+  { q: "Hai người xưa ở hai non. Bây giờ hợp lại như con một nhà. Kẻ làm xương, người làm da. Phép linh biến hoá còn là một chân. Là gì?", a: ["Cây hương", "Nhang"], correct: 0 },
+  { q: "Một vật không có cành hay cội, chỉ có một lá. Ta có thể trao tay. Là gì?", a: ["Lá bài"], correct: 0 },
+  { q: "Một vật đi thì ăn trước, ngồi trên. Về thì lấm lét đứng bên xó hè. Là gì?", a: ["Cái ghế"], correct: 0 },
+  { q: "Một vật có hình dạng vuông vắn, có tay ngắn và chân dài. Trèo qua hai hòn động thiên thai và ôm lấy nàng tiên nữ. Là gì?", a: ["Cái còng số 8"], correct: 0 },
+  { q: "Một vật có thân làm từ đồng, da bọc sắt. Có hai con mắt ở trên lưng và cái chân ở giữa bụng. Là gì?", a: ["Con ốc sên"], correct: 0 },
+  { q: "Một vật có ruột chấm vừng đen, khi ăn vào mát và bổ. Là gì?", a: ["Quả dứa"], correct: 0 },
+  { q: "Một vật có chân nhưng không biết đi. Quanh năm suốt tháng đứng ở một nơi. Là gì?", a: ["Cái bàn"], correct: 0 },
+  { q: "Một cây nhỏ nhắn, hạt nó nuôi người. Chín vàng nơi nơi, dân làng đi hái. Là gì?", a: ["Cây lúa"], correct: 0 },
+  { q: "Một vật có thân nhỏ, đi khắp nơi để giúp người. Hiến trọn tấm thân cho người, không chê chuộng và không quản công. Là gì?", a: ["Cây bút"], correct: 0 },
+  { q: "Một vật mà anh ngồi đâu, em cũng ngồi hầu. Anh mới mớm trầu cho em. Là gì?", a: ["Cái ống hút"], correct: 0 },
+  { q: "Một vật có hình dạng tròn vành vạnh, nước lạnh như tiền. Con gái như tiên, trần mình xuống lội. Là gì?", a: ["Bể nước"], correct: 0 },
+  { q: "Một vật có dạng đĩa, xỉa xuống ao. Ba mai chín cuốc mà đào không lên. Là gì?", a: ["Bóng mặt trăng"], correct: 0 },
+  { q: "Một vật có hình dạng dài, đầu đeo cái mỏ, bụng gài then ngang. Bốn chân đứng sẵn sàng, nằm ra cho chắc để chàng đạp đuôi. Là gì?", a: ["Cái xe đạp"], correct: 0 },
+  { q: "Một vật có hình dạng quan anh xấu lạ lùng, khom lưng uốn éo. Đầu tròn, mắt lấp lánh, miệng to, hô to. Là gì?", a: ["Quả bóng"], correct: 0 },
+  { q: "Một vật có hình dạng như chiếc cốc, bên trong chứa nước mắt. Khi đổ ra trở thành nước, để tiếng cười bay xa. Là gì?", a: ["Chiếc ly"], correct: 0 },
+  { q: "Một con vật có bốn chân, chạy nhanh như gió. Đầu bé xíu, mắt lấp lánh, tiếng sủa ầm ĩ. Là gì?", a: ["Con chó"], correct: 0 },
+  { q: "Một vật có hình dạng thẳng đứng, nằm ngang cũng tốt. Gắn vào tường, treo đồ lên rất tiện. Là gì?", a: ["Cái móc treo"], correct: 0 },
+  { q: "Một vật có hình dạng nhỏ xíu, đầu nhọn như kim. Khi chạm vào da, có thể gây đau đớn. Là gì?", a: ["Gai"], correct: 0 },
+  { q: "Một con vật có hình dạng dẹp, sải cánh rộng lớn. Bay lượn trên bầu trời, vẽ đường cong trắng. Là gì?", a: ["Con diều"], correct: 0 },
+  { q: "Yếm nàng nịt, áo nàng gài. Nàng yêu ai, nàng quẹo đít? Là gì?", a: ["Con ốc"], correct: 0 },
+  { q: "Cây loè xoè. Lá loè xoè. Có thằng què. Nằm ở giữa. Là gì?", a: ["Cây dứa"], correct: 0 },
+  { q: "Một vật có cây mà không có cành, có hai ông cụ dập dềnh hai bên. Là gì?", a: ["Cây ngô"], correct: 0 },
+  { q: "Một vật mình chỉ một tấc, da trắng như ngà, đội mũ hồng hoa, chân đi có một. Là gì?", a: ["Giá đậu đỏ"], correct: 0 },
+  { q: "Một vật vừa bằng cái nong, cả làng đong chả hết. Là gì?", a: ["Cái giếng nước"], correct: 0 },
+  { q: "Một vật da cóc mà bọc bột lọc, bột lọc mà bọc trứng gà, bổ ra thơm phức cả nhà muốn ăn. Là gì?", a: ["Quả mít"], correct: 0 },
+  { q: "Một vật da cóc mà bọc bột lọc, bột lọc mà bọc hòn than. Là gì?", a: ["Quả nhãn"], correct: 0 },
+  { q: "Năm thằng vác một đôi sào, lùa đàn trâu bạch chạy vào trong hang. Là gì?", a: ["Ăn cơm"], correct: 0 },
+  { q: "Nắng lửa mưa dầu tôi đâu bỏ bạn, tối lửa tắt đèn sao bạn bỏ tôi. Là gì?", a: ["Cái mũ", "Cái nón"], correct: 0 },
+  { q: "Một vật trên vì nước, dưới vì nhà, lòng này ai tỏ cho ta hỡi trời. Là gì?", a: ["Cái máng nước"], correct: 0 },
+  { q: "Một vật lá xanh cành đỏ hoa vàng, là là mặt đất, thiếp đố chàng giống ai. Là gì?", a: ["Rau sam"], correct: 0 },
+  { q: "Một vật có một vỏ bên ngoài, bên trong là hạt, sống lâu không cần chăm sóc. Là gì?", a: ["Quả dứa"], correct: 0 },
+  { q: "Một vật có bốn cột và một thanh ngang, được sử dụng để cheo leo qua hũ nước mắm. Là gì?", a: ["Cầu tre"], correct: 0 },
+  { q: "Một vật có hai ông ngồi hát và hai bà quạt chơi. Là gì?", a: ["Đàn hát và cái giảng đò"], correct: 0 },
+  { q: "Cái đuôi hết ngắn lại dài Tiếc chi cứ chắc lưỡi hoài vách phên Tên thường tên chữ, hai tên Đố bốn phía, đố ba bên tên gì? Là con gì?", a: ["Con thằn lằn", "Con thạch sùng"], correct: 0 },
+  { q: "Tính hài hước Thích làm trò Không phải lợn phì, ngủ kĩ, ăn no Sao Trư Bát Giới đến thăm tôi? Là con gì?", a: ["Con cá heo"], correct: 0 },
+  { q: "Củ gì màu da cam Thịt lại giòn giòn Ăn thì ngon lắm Lại có tác dụng tốt cho mắt? Là củ gì?", a: ["Củ cà rốt"], correct: 0 },
+  { q: "Củ tròn như cái bát Áo màu xanh non Quanh thân có lá Xào nấu rất ngon Tên như tiêu", a: ["Củ cải xanh"], correct: 0 },
+  { q: "Thân em vừa trắng lại vừa tròn. Bảy nổi ba chìm với nước non. Rắn nát mặc dầu tay kẻ nặn. Mà em vẫn giữ tấm lòng son. Là gì?", a: ["Bánh trôi nước"], correct: 0 },
+  { q: "Thân dài thượt. Ruột thẳng băng. Khi thịt bị cắt khỏi chân. Thì ruột lòi dần vẫn thẳng như rươi? Là cái gì?", a: ["Cái bút chì"], correct: 0 },
+  { q: "Đầu đuôi vuông vắn như nhau. Thân chia nhiều đốt rất mau rất đều. Tính tình chân thức đáng yêu. Muốn biết dài ngắn mọi điều có em? Là cái gì?", a: ["Cái thước kẻ"], correct: 0 },
+  { q: "Cày trên đồng ruộng trắng phau. Khát xuống uống nước giếng sâu đen ngòm? Là cái gì?", a: ["Cái bút mực"], correct: 0 },
+  { q: "Hè về áo đỏ như son. Hè đi thay lá xanh non mượt mà. Bao nhiêu tay toả rộng ra. Như vẫy như đón bạn ta đến trường? Là cây gì?", a: ["Cây phượng"], correct: 0 },
+  { q: "Da trắng muốt. Ruột trắng tinh. Bạn với học sinh. Thích cọ đầu vào bảng? Là cái gì?", a: ["Viên phấn"], correct: 0 },
+  { q: "Bằng cái hạt cây. Ba gian nhà đầy còn tràn ra sân? Là cái gì?", a: ["Đèn dầu"], correct: 0 },
+  { q: "Anh mặt đen, anh da trắng. Anh mình mỏng, anh nhọn đầu. Khác nhau mà rất thân nhau. Khi đi khi ở chẳng bao giờ rời? Là cái gì?", a: ["Bảng và phấn", "Giấy và bút"], correct: 0 },
+  { q: "Vua nào mặt sắt đen sì? Vua nào trong thửa hàn vi ở chùa? Là những ai?", a: ["Vua Mai Hắc Đế", "Vua Lý Thái Tổ"], correct: 0 },
+  { q: "Đông Du ai đã đưa người? Còn ai đập đá giữa trời trơ trơ? Là những ai?", a: ["Phan Bội Châu", "Phan Châu Trinh"], correct: 0 },
+  { q: "Ai là người đã nêu lá quốc kỳ Mê Linh đất cũ vẫn ghi muôn đời Yếm, khăn đội đá vá trời Giặc Tô mất vía, rụng rời thoát thân?", a: ["Hai Bà Trưng"], correct: 0 },
+  { q: "Ai là người khách thoa quần Đạp luồng sóng dữ, đuổi quân giặc thù Cửu Chân nức tiếng ngàn thu Vì dân quyết phá ngục tù lầm than?", a: ["Bà Triệu"], correct: 0 },
+  { q: "Mồm bò mà không phải mồm bò. Đố là con gì?", a: ["Con ốc sên"], correct: 0 },
+  { q: "Mình bằng con sâu Nhà ba căn hai chái, thò đầu thò đuôi. Là gì?", a: ["Đèn dầu"], correct: 0 },
+  { q: "Nước vào sông Đáy Lửa cháy non cao Đêm dài hiu hắt gió xao Sông sâu nước cạn, non cao lửa tàn Là gì?", a: ["Đèn dầu"], correct: 0 },
+  { q: "Đồng bạc, nước vàng Con rắn nằm ngang Lấy sào mà chọc Nó ngóc đầu lên Là gì?", a: ["Đèn dầu"], correct: 0 },
+  { q: "Chân đạp miền thanh địa Đầu đội mũ bình thiên Mình thì bận áo mã tiên Ban ngày đôi ba vợ, tối nằm riêng kêu trời Là gì?", a: ["Gà trống"], correct: 0 },
+  { q: "Trên đầu đội sắc vua ban Dưới thời yếm thắm, dây vàng xum xoe Thần linh đã gọi thì về Ngồi trên mâm ngọc, gươm kề sau lưng Là gì?", a: ["Gà trống cúng"], correct: 0 },
+  { q: "Một mẹ đẻ được bọc con Đứa nào đứa nấy đầu tròn như nhau Xót thương số phận thương đau Nên chúng lần lượt đập đầu ra đi Là gì?", a: ["Bao diêm"], correct: 0 },
+  { q: "Cái gì không có trống, chỉ có mái Cả đời chỉ đái, không biết ị Là gì?", a: ["Mái nhà"], correct: 0 },
+  { q: "Cái gì của ta Chặt không đứt, dứt không ra? Là cái gì?", a: ["Cái bóng"], correct: 0 },
+  { q: "Đem thân che nắng cho đời Rồi ra mang tiếng là người chả khôn? Là gì?", a: ["Mành che cửa"], correct: 0 },
+  { q: "Lá gì ăn sống thì lành, nấu canh thì độc?", a: ["Lá trầu"], correct: 0 },
+  { q: "Mẹ vuông, con tròn Mỗi lứa sòn sòn Đẻ 20 đứa Là gì?", a: ["Bao thuốc lá"], correct: 0 },
+  { q: "Chữ gì: Tai nghe, miệng nói, đít làm vua Là chữ gì?", a: ["Chữ Thánh"], correct: 0 },
+  { q: "Đầu đen như quạ Dạ trắng như bông Lưng thắt cổ bồng Đít mang lọ nước Là cái gì?", a: ["Cái đèn dầu"], correct: 0 },
+  { q: "Mình vàng mà thắt đai vàng một mình dọn dẹp sửa sang trong nhà Là cái gì?", a: ["Cái chổi"], correct: 0 },
+  { q: "Có sống mà chẳng có lưng Có lưỡi có mũi mà không có mồm Là cái gì?", a: ["Cái dao"], correct: 0 },
+  { q: "Hai con mà ở hai phòng Ngày thì mở cửa ra trông Đêm thì đóng cửa lấp chông ra ngoài Là gì?", a: ["Con mắt"], correct: 0 },
+  { q: "Lưng trước bụng sau Con mắt ở dưới cái đầu ở trên Là cái gì?", a: ["Cái chân"], correct: 0 },
+  { q: "Năm ông cầm hai cái sào Lùa đàn cò trắng chạy vào trong hang Là gì?", a: ["Ăn cơm"], correct: 0 },
+  { q: "Tên em không thiếu không thừa Tấm lòng vàng ngọt, ngon vừa lòng anh Quả gì nói nhanh? Là gì?", a: ["Quả đu đủ"], correct: 0 }
+];
+
+
+  if (!SOURCE) {
+    // use fallback but warn user
+    console.warn("Không thấy questionBank/questions. Sử dụng bộ câu hỏi nhỏ (fallback). Để dùng bộ lớn, tạo file questions.js với biến questionBank hoặc questions.");
+    SOURCE = FALLBACK;
+  }
+
+  /***** state *****/
+  let playListIndex = 0;
+  let audio = document.getElementById("bgAudio");
+
+  let pool = [];           // selected 50 questions
+  let qIndex = 0;          // index within pool
+  let hearts = STARTING_HEARTS;
+  let iq = 0;
+  let seconds = 0;
+  let timerInterval = null;
+  let gameActive = false;
+
+  /***** DOM *****/
+  const sidebar = document.getElementById("sidebar");
+  const startScreen = document.getElementById("start-screen");
+  const startBtn = document.getElementById("startBtn");
+  const quizScreen = document.getElementById("quiz-screen");
+  const questionEl = document.getElementById("question");
+  const answerInput = document.getElementById("answerInput");
+  const sendBtn = document.getElementById("sendBtn");
+  const hintEl = document.getElementById("hint");
+  const progressEl = document.getElementById("progress");
+  const heartsEl = document.getElementById("hearts");
+  const iqEl = document.getElementById("iq");
+  const timerEl = document.getElementById("timer");
+  const endScreen = document.getElementById("end-screen");
+  const endTitle = document.getElementById("endTitle");
+  const endMsg = document.getElementById("endMsg");
+  const animalComparison = document.getElementById("animalComparison");
+  const playAgainBtn = document.getElementById("playAgainBtn");
+
+  /***** helpers *****/
+  function normalizeText(s){
+    if(!s) return "";
+    // remove diacritics and punctuation, lower-case
+    s = String(s).trim().toLowerCase();
+    s = s.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); // strip accents
+    s = s.replace(/[^a-z0-9\s]/g, ""); // remove punctuation (latin chars)
+    s = s.replace(/\s+/g," ").trim();
+    return s;
+  }
+
+  function getCorrectString(item){
+    // support several shapes: item.a (array), item.answer (string), item.answers (array), item.correctIndex etc.
+    if(!item) return "";
+    if(Array.isArray(item.a) && item.a.length>0) return String(item.a[item.correct ?? 0]);
+    if(Array.isArray(item.answers) && item.answers.length>0) return String(item.answers[item.correct ?? 0]);
+    if(typeof item.answer === "string") return item.answer;
+    // fallback: if object has first prop that's a string
+    if(typeof item.a === "string") return item.a;
+    return "";
+  }
+
+  function pickRandomPool(){
+    // create shuffled copy of SOURCE
+    const copy = Array.from(SOURCE);
+    for(let i = copy.length-1;i>0;i--){
+      const j = Math.floor(Math.random()*(i+1));
+      [copy[i],copy[j]]=[copy[j],copy[i]];
+    }
+    // take up to TOTAL_QUESTIONS (if SOURCE < TOTAL_QUESTIONS, take available)
+    return copy.slice(0, Math.min(TOTAL_QUESTIONS, copy.length));
+  }
+
+  function formatTime(sec){
+    const m = Math.floor(sec/60).toString().padStart(2,"0");
+    const s = (sec%60).toString().padStart(2,"0");
+    return `${m}:${s}`;
+  }
+
+  function updateSidebar(){
+    sidebar.style.display = gameActive ? "block" : "none";
+    document.getElementById("hearts").textContent = hearts;
+    document.getElementById("iq").textContent = iq;
+    document.getElementById("progress").textContent = `${Math.min(qIndex, pool.length)}/${pool.length}`;
+    document.getElementById("timer").textContent = formatTime(seconds);
+  }
+
+  /***** audio playlist functions *****/
+  function playPlaylistStart(){
+    if(!PLAYLIST || PLAYLIST.length===0) return;
+    playListIndex = 0;
+    audio.src = PLAYLIST[playListIndex];
+    audio.play().catch(err=>{
+      // autoplay may be blocked; but since Start is called by click, it should play
+      console.log("Audio.play() failed:", err);
+    });
+  }
+  audio.addEventListener("ended", ()=>{
+    // next song in playlist
+    playListIndex = (playListIndex + 1) % PLAYLIST.length;
+    audio.src = PLAYLIST[playListIndex];
+    audio.play().catch(err=>console.log("Audio play failed:",err));
+  });
+
+  /***** game flow *****/
+  function startGame(){
+    // prepare pool
+    pool = pickRandomPool();
+    qIndex = 0;
+    hearts = STARTING_HEARTS;
+    iq = 0;
+    seconds = 0;
+    gameActive = true;
+
+    // show/hide screens
+    startScreen.style.display = "none";
+    quizScreen.style.display = "block";
+    endScreen.style.display = "none";
+    sidebar.style.display = "block";
+
+    updateSidebar();
+
+    // start timer
+    clearInterval(timerInterval);
+    timerInterval = setInterval(()=>{
+      seconds++;
+      updateSidebar();
+    },1000);
+
+    // start music playlist (two songs in order)
+    playPlaylistStart();
+
+    // load first question
+    loadQuestion();
+    // focus input
+    answerInput.focus();
+  }
+
+  function loadQuestion(){
+    if(qIndex >= pool.length){
+      // completed all questions (win)
+      winGame();
+      return;
+    }
+    const item = pool[qIndex];
+    // show question text
+    questionEl.textContent = item.q ?? item.question ?? "(Không có câu hỏi)";
+    hintEl.textContent = `Nhập đáp án trong ô bên dưới. Câu ${qIndex+1}/${pool.length}`;
+    answerInput.value = "";
+    updateSidebar();
+  }
+
+  function submitAnswer(){
+    if(!gameActive) return;
+    const userRaw = answerInput.value;
+    if(!userRaw || userRaw.trim().length===0) return;
+    const user = normalizeText(userRaw);
+
+    const item = pool[qIndex];
+    const correctRaw = getCorrectString(item);
+    const correctNormalized = normalizeText(correctRaw);
+
+    // Accept if exact normalized match OR user string included in correct or vice versa (loose matching)
+    const ok = (user === correctNormalized) || correctNormalized.includes(user) || user.includes(correctNormalized);
+
+    if(ok){
+      // correct
+      iq += IQ_PER_CORRECT;
+      qIndex++;
+      updateSidebar();
+      // if answered 50 (pool length) -> win
+      if(qIndex >= pool.length){
+        winGame();
+        return;
+      }
+      // feedback briefly, then load next
+      hintEl.textContent = "✅ Đúng! +10 IQ";
+      answerInput.value = "";
+      setTimeout(()=>{ hintEl.textContent = ""; loadQuestion(); }, 900);
+    } else {
+      // wrong
+      hearts--;
+      updateSidebar();
+      if(hearts <= 0){
+        // lose
+        hintEl.textContent = "❌ Sai! Hết tim.";
+        setTimeout(()=> loseGame(), 800);
+        return;
+      } else {
+        hintEl.textContent = `❌ Sai! Bạn còn ${hearts} tim. Đáp án: ${correctRaw}`;
+        // reset chat and move to next question (spec says each wrong deduct 1 tim; ambiguous whether still move to next question — 
+        // your earlier spec didn't say to stay on same question; we'll move to next question to progress)
+        qIndex++;
+        setTimeout(()=>{ hintEl.textContent = ""; loadQuestion(); }, 1200);
+      }
+    }
+  }
+
+  function loseGame(){
+    gameActive = false;
+    clearInterval(timerInterval);
+    audio.pause();
+    // show end screen
+    quizScreen.style.display = "none";
+    endScreen.style.display = "block";
+    endTitle.textContent = "❌ Bạn ngu quá nên thua";
+    endMsg.textContent = `IQ của bạn: ${iq} — Thời gian: ${formatTime(seconds)}`;
+    animalComparison.textContent = getAnimalComparison(iq, seconds);
+    // show restart option
+    updateSidebar();
+  }
+
+  function winGame(){
+    gameActive = false;
+    clearInterval(timerInterval);
+    audio.pause();
+    quizScreen.style.display = "none";
+    endScreen.style.display = "block";
+    endTitle.textContent = "🎉 Bạn thật thông minh!";
+    endMsg.textContent = `IQ của bạn: ${iq} — Thời gian: ${formatTime(seconds)}`;
+    animalComparison.textContent = getAnimalComparison(iq, seconds);
+    updateSidebar();
+  }
+
+  function getAnimalComparison(iqValue, timeSec){
+    // simple mapping; tweak as desired
+    if(iqValue >= 400) return "🦅 Đại bàng - Siêu thông minh!";
+    if(iqValue >= 300) return "🐬 Cá heo - Rất thông minh!";
+    if(iqValue >= 200) return "🐵 Khỉ - Thông minh!";
+    if(iqValue >= 150) return "🐕 Chó - Khá thông minh!";
+    if(iqValue >= 100) return "🐱 Mèo - Bình thường!";
+    if(iqValue >= 50) return "🐷 Heo - Hơi chậm!";
+    return "🐌 Ốc sên - Cần cố gắng thêm!";
+  }
+
+  // restart without reload: go back to start screen and stop music/timer
+  function resetToStart(){
+    clearInterval(timerInterval);
+    audio.pause();
+    audio.currentTime = 0;
+    gameActive = false;
+    startScreen.style.display = "block";
+    quizScreen.style.display = "none";
+    endScreen.style.display = "none";
+    sidebar.style.display = "none";
+    qIndex = 0;
+    pool = [];
+    seconds = 0;
+    updateSidebar();
+  }
+
+  /***** events *****/
+  startBtn.addEventListener("click", ()=>{
+    // ensure SOURCE is populated (in case questions.js loaded after)
+    if((typeof questionBank === "undefined") && (typeof questions === "undefined")){
+      // use earlier SOURCE fallback and warn
+      // But still allow start with fallback if SOURCE length < TOTAL_QUESTIONS
+      if(!SOURCE || SOURCE.length === 0){
+        alert("⚠️ Không tìm thấy file câu hỏi (questionBank hoặc questions). Vui lòng thêm questions.js chứa questionBank hoặc questions.");
+        return;
+      }
+    } else {
+      // update SOURCE if questions.js defined after page load
+      SOURCE = (typeof questionBank !== "undefined") ? questionBank : ((typeof questions !== "undefined") ? questions : SOURCE);
+    }
+    // ensure we have enough questions
+    if(!SOURCE || SOURCE.length === 0){
+      alert("Không có câu hỏi. Thêm questions.js với biến questionBank hoặc questions.");
+      return;
+    }
+    if(SOURCE.length < 1){
+      alert("Số lượng câu hỏi không hợp lệ.");
+      return;
+    }
+    // prepare and start
+    pool = pickRandomPool();
+    // if source has fewer than TOTAL_QUESTIONS, pool length < TOTAL_QUESTIONS; game uses pool.length
+    startGame();
+  });
+
+  sendBtn.addEventListener("click", ()=>{
+    submitAnswer();
+    answerInput.focus();
+  });
+
+  answerInput.addEventListener("keydown", (e)=>{
+    if(e.key === "Enter"){
+      e.preventDefault();
+      submitAnswer();
+    }
+  });
+
+  playAgainBtn.addEventListener("click", ()=>{
+    resetToStart();
+  });
+
+  // expose reset (optional)
+  window.resetGame = resetToStart;
+
+  // initial UI update
+  updateSidebar();
+  </script>
+</body>
+</html>
